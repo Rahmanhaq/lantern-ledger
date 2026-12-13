@@ -21,7 +21,7 @@ export function drawFish(ctx, species, x, y, length, angle = 0, opts = {}) {
     ctx.beginPath(); ctx.arc(0, 0, r, 0, Math.PI * 2); ctx.fill();
   }
   const wag = Math.sin(tailBeat) * length * 0.06;
-  // Tail fin
+  // Tail fin, with rays so it reads as a fin and not a flag
   ctx.fillStyle = accent;
   ctx.beginPath();
   ctx.moveTo(-length * 0.42, 0);
@@ -29,8 +29,23 @@ export function drawFish(ctx, species, x, y, length, angle = 0, opts = {}) {
   ctx.quadraticCurveTo(-length * 0.58, wag * 0.4, -length * 0.7, h * 0.55 + wag);
   ctx.quadraticCurveTo(-length * 0.62, h * 0.75 + wag, -length * 0.42, 0);
   ctx.fill();
-  // Body
-  ctx.fillStyle = body;
+  if (!silhouette) {
+    ctx.strokeStyle = 'rgba(10,20,30,0.28)';
+    ctx.lineWidth = Math.max(1, length * 0.008);
+    for (const f of [-0.5, -0.25, 0, 0.25, 0.5]) {
+      ctx.beginPath();
+      ctx.moveTo(-length * 0.44, wag * 0.3);
+      ctx.quadraticCurveTo(-length * 0.58, h * f * 0.9 + wag, -length * 0.68, h * f * 1.05 + wag);
+      ctx.stroke();
+    }
+  }
+  // Body, shaded darker along the back so it sits in the night water
+  if (silhouette) ctx.fillStyle = body;
+  else {
+    const bg = ctx.createLinearGradient(0, -h * 0.6, 0, h * 0.6);
+    bg.addColorStop(0, body); bg.addColorStop(0.55, body); bg.addColorStop(1, accent);
+    ctx.fillStyle = bg;
+  }
   ctx.beginPath();
   ctx.moveTo(length * 0.52, 0);
   ctx.bezierCurveTo(length * 0.3, -h * 0.62, -length * 0.25, -h * 0.58, -length * 0.46, -h * 0.12);
@@ -86,6 +101,28 @@ export function drawFish(ctx, species, x, y, length, angle = 0, opts = {}) {
       ctx.fillStyle = '#ffd34d';
       ctx.beginPath(); ctx.arc(length * 0.72, -h * 0.58, length * 0.055, 0, Math.PI * 2); ctx.fill();
     }
+    // Scale arcs over the flank — the detail that makes it a fish at a glance
+    ctx.strokeStyle = 'rgba(10,20,30,0.20)';
+    ctx.lineWidth = Math.max(1, length * 0.007);
+    const sr = length * 0.055;
+    for (let row = -2; row <= 2; row++) {
+      for (let col = 0; col < 7; col++) {
+        const sx = length * (0.24 - col * 0.095) + (Math.abs(row) % 2) * sr * 0.7;
+        const sy = h * row * 0.19;
+        ctx.beginPath(); ctx.arc(sx, sy, sr, -0.4, Math.PI * 0.75); ctx.stroke();
+      }
+    }
+    ctx.restore();
+    // Pectoral fin, beating against the current
+    ctx.fillStyle = accent;
+    ctx.save();
+    ctx.translate(length * 0.16, h * 0.18);
+    ctx.rotate(0.7 + Math.sin(tailBeat * 1.4) * 0.35);
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.quadraticCurveTo(-length * 0.16, h * 0.16, -length * 0.2, h * 0.42);
+    ctx.quadraticCurveTo(-length * 0.05, h * 0.34, length * 0.03, h * 0.1);
+    ctx.closePath(); ctx.fill();
     ctx.restore();
   }
   // Gill + eye + mouth

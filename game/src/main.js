@@ -534,6 +534,21 @@ function drawLineAndBobber(tip) {
     const size = 120 + Math.min(150, G.fish.maxKg * 11);
     const angle = p.leap > 0 ? -0.55 + clamp(G.leapT, 0, 1) * 1.15 : Math.sin(G.time * 4) * 0.14;
     drawFish(ctx, G.fish, p.x, p.y, size, angle, { flip: true, glowPulse: Math.sin(G.time * 5) * 0.5 + 0.5, tailBeat: G.time * 13 });
+    // Spray thrown off the leap, so the fish visibly fights the water
+    ctx.fillStyle = 'rgba(225,246,255,0.9)';
+    for (let i = 0; i < 14; i++) {
+      const a = (i / 14) * Math.PI - Math.PI * 0.08;
+      const r = size * (0.34 + ((i * 37) % 10) / 34);
+      const dx = p.x + Math.cos(a) * r * 1.25;
+      const dy = p.surfaceY + 14 - Math.sin(a) * r * (p.leap > 0 ? 0.62 : 0.3);
+      ctx.beginPath(); ctx.arc(dx, dy, 2.4 + (i % 3), 0, Math.PI * 2); ctx.fill();
+    }
+    // Name tag: what is on the line, readable in one glance
+    const tag = `${G.fish.name.toUpperCase()} · ${RARITY_NAMES[G.fish.rarity].toUpperCase()}`;
+    const tagW = 30 + tag.length * 10.4;
+    const tagX = clamp(p.x - tagW / 2, 356, 992 - tagW);
+    pill(tagX, p.y - size * 0.52 - 52, tagW, 38, 'rgba(20,16,8,0.9)');
+    text(tag, tagX + tagW / 2, p.y - size * 0.52 - 31, 17, RARITY_COLORS[G.fish.rarity], 'center', '900');
     if (p.leap <= 0 && Math.random() < 0.35) splash(p.x + (Math.random() - 0.5) * 70, p.surfaceY + 16, 2);
     ctx.strokeStyle = 'rgba(220,245,255,0.65)'; ctx.lineWidth = 3;
     ctx.beginPath(); ctx.ellipse(p.x, p.surfaceY + 20, size * 0.42, size * 0.11, 0, 0, Math.PI * 2); ctx.stroke();
@@ -661,9 +676,9 @@ function drawBottomBar() {
   FISHING_SPOTS.forEach((spot, i) => {
     const x = 12 + i * 132;
     button(x, H - 56, 124, 46, `${i + 1} ${spot.name}`, () => { if (G.mode === 'idle') { G.spot = i; say(`${spot.name}: ${spot.hint}`); sfx.playUiClick(); } },
-      { size: 14.5, hot: G.spot === i, fill: G.spot === i ? 'rgba(84,62,20,0.96)' : undefined, color: G.spot === i ? '#ffe9a8' : undefined });
+      { size: 12.5, hot: G.spot === i, fill: G.spot === i ? 'rgba(84,62,20,0.96)' : undefined, color: G.spot === i ? '#ffe9a8' : undefined });
   });
-  button(812, H - 56, 196, 46, `🎣 ${lure().name}`, () => cycleLure(1), { size: 14.5 });
+  button(812, H - 56, 196, 46, `🎣 ${lure().name}`, () => cycleLure(1), { size: 13.5 });
   button(1016, H - 56, 118, 46, '📒 LOG [L]', () => openOverlay('log'), { size: 15 });
   button(1142, H - 56, 126, 46, '🏪 SHOP [B]', () => openOverlay('shop'), { size: 15 });
   const prompt = {
@@ -717,7 +732,7 @@ function drawTitle() {
     cx += w + 10;
   }
   button(520, 372, 240, 64, '▶  CAST OFF', () => { startNight(1); }, { size: 27, hot: true, fill: 'rgba(120,80,16,0.97)', color: '#fff3c8' });
-  panel(330, 462, 620, 168, 'rgba(8,15,30,0.9)');
+  panel(300, 462, 680, 168, 'rgba(8,15,30,0.9)');
   text('HOW TO FISH THE NIGHT', 640, 490, 19, '#ffd34d', 'center', '900');
   const lines = [
     'HOLD Space / mouse to charge the cast, RELEASE to throw it far.',
@@ -837,7 +852,7 @@ function drawLogShop() {
     text(c.name, 118, ry, 18, RARITY_COLORS[c.rarity], undefined, '800');
     text(`${c.kg.toFixed(2)} kg`, 430, ry, 17, '#e8e0cc', 'right');
     text(`${c.coins}c`, 520, ry, 18, '#ffe9a8', 'right', '900');
-    text(c.spot, 532, ry, 12, 'rgba(191,232,255,0.85)');
+    text(c.spot, 612, ry, 11.5, 'rgba(191,232,255,0.85)', 'right');
   });
   ctx.strokeStyle = 'rgba(255,211,77,0.45)'; ctx.lineWidth = 1.5;
   ctx.beginPath(); ctx.moveTo(52, 492); ctx.lineTo(596, 492); ctx.stroke();
@@ -988,6 +1003,8 @@ function stageShot(name) {
     G.mode = 'caught'; G.spot = 3; G.progress = 0.7; G.time = 5.1;
     const sp = FISH_SPECIES[22]; // The Ledger Leviathan
     G.lastCatch = { name: sp.name, kg: 16.84, cm: 148, coins: 3576, spot: 'Deep Channel', clock: '02:40', rarity: 4, species: sp, isNew: true };
+    G.basket.push({ name: sp.name, kg: 16.84, cm: 148, coins: 3576, spot: 'Deep Channel', clock: '02:40', rarity: 4 });
+    G.collection.set(sp.name, 16.84);
     G.catchesTonight = 15; G.kgTonight = 55.0;
   }
 }
