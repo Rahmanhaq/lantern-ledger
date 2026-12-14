@@ -35,9 +35,10 @@ export const WEATHERS = [
   { id: 'calm',   label: 'Calm',   hint: 'Glass water. Everything bites.' },
   { id: 'breeze', label: 'Breeze', hint: 'Flies dance — fly lures shine.' },
   { id: 'rain',   label: 'Rain',   hint: 'Deep fish rise in the rain.' },
+  { id: 'moonlit', label: 'Moonlit', hint: 'Moonlight on the water — glow lures call the rare ones up.' },
 ];
 
 export function rollWeather(rng) {
   const r = rng();
-  return r < 0.45 ? WEATHERS[0] : r < 0.75 ? WEATHERS[1] : WEATHERS[2];
+  return r < 0.38 ? WEATHERS[0] : r < 0.62 ? WEATHERS[1] : r < 0.84 ? WEATHERS[2] : WEATHERS[3];
 }

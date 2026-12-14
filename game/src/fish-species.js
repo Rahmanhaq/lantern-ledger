@@ -55,6 +55,8 @@ export function rollSpeciesForCast({ spotIndex, phase, lureType, distance, weath
     if (distance < 0.35 && sp.maxKg > 5) w *= 0.25;
     if (weather === 'rain' && (sp.phase === 'deep' || sp.shape === 'eel')) w *= 1.6;
     if (weather === 'breeze' && sp.lure === 'fly') w *= 1.5;
+    if (weather === 'moonlit' && sp.lure === 'glow') w *= 1.7;
+    if (weather === 'moonlit' && sp.rarity >= 3) w *= 1.5;
     if (sp.rarity >= 2) w *= 1 + rareBonus;
     weighted.push([sp, w]);
   }

@@ -12,6 +12,7 @@ import { FISH_SPECIES, RARITY_NAMES, RARITY_COLORS, rollSpeciesForCast, weighCat
 import { FISHING_SPOTS, phaseForProgress, clockForProgress, rollWeather } from './spots-and-weather.js';
 import { RODS, LURES, LURE_TYPE_LABELS, nightlyTargetCoins } from './gear-and-shop.js';
 import { drawFish } from './draw-fish.js';
+import { rollNightlyContracts, creditCatchToContracts, contractProgressText } from './nightly-contracts.js';
 import * as sfx from './night-audio.js';
 
 const W = 1280, H = 720;
@@ -47,6 +48,7 @@ const G = {
   surge: 'calm', surgeT: 2, leapT: 0, holding: false,
   message: '', messageT: 0, lastCatch: null, dawnPaid: false,
   particles: [], ripples: [], time: 0, reelClickT: 0, tutorial: true,
+  contracts: [], contractBonusTonight: 0, lastPhaseId: 'dusk', bestEver: null,
 };
 const NIGHT_SECONDS = 360;
 let buttons = [];
@@ -63,8 +65,10 @@ function startNight(night) {
   G.night = night; G.progress = 0.02; G.weather = rollWeather(rng);
   G.basket = []; G.soldTonight = 0; G.catchesTonight = 0; G.kgTonight = 0;
   G.newTonight = []; G.bestTonight = null; G.fish = null; G.bobber = null;
+  G.contracts = rollNightlyContracts(rng, night); G.contractBonusTonight = 0;
+  G.lastPhaseId = phase().id;
   G.mode = 'idle';
-  say(`Night ${night}: earn ${nightlyTargetCoins(night)} coins before dawn. ${G.weather.label} — ${G.weather.hint}`, 4.5);
+  say(`Night ${night}: earn ${nightlyTargetCoins(night)} coins before dawn. 3 contracts on the board [L]. ${G.weather.label} — ${G.weather.hint}`, 4.5);
 }
 
 function beginCharge() {
@@ -119,6 +123,11 @@ function landFish() {
   const entry = { name: sp.name, kg, cm, coins, spot: FISHING_SPOTS[G.spot].name, clock: clockForProgress(G.progress), rarity: sp.rarity };
   G.basket.push(entry);
   G.catchesTonight++; G.kgTonight += kg;
+  if (!G.bestEver || kg > G.bestEver.kg) G.bestEver = entry;
+  // Nightly contracts: a completed contract pays its bonus on the spot.
+  const completed = creditCatchToContracts(G.contracts, entry, G.spot);
+  for (const c of completed) { G.coins += c.bonus; G.contractBonusTonight += c.bonus; }
+  if (completed.length) say(`📜 CONTRACT PAID +${completed.reduce((a, c) => a + c.bonus, 0)}c — ${completed[0].label}`, 3.6);
   if (!G.bestTonight || coins > G.bestTonight.coins) G.bestTonight = entry;
   G.lastCatch = { ...entry, species: sp, isNew };
   G.mode = 'caught'; G.fish = null; G.bobber = null;
@@ -185,6 +194,16 @@ function update(dt) {
   if (playing && !SHOT) {
     G.progress += dt / NIGHT_SECONDS;
     if (G.progress >= 1) { endNight(); return; }
+    // Weather fronts roll in as the night turns: the sky you fished at dusk
+    // is not the sky at deep night, and the fish move with it.
+    const ph = phase();
+    if (ph.id !== G.lastPhaseId) {
+      G.lastPhaseId = ph.id;
+      let next = rollWeather(rng);
+      if (next.id === G.weather.id) next = rollWeather(rng);
+      G.weather = next;
+      say(`${ph.label} — weather front: ${next.label}. ${next.hint}`, 3.6);
+    }
   }
 
   if (G.mode === 'charging') {
@@ -365,6 +384,16 @@ function drawScene() {
     ctx.stroke();
   }
   if (G.weather.id === 'rain') drawRain();
+  // Fireflies over the shallows — the night is alive, not a backdrop
+  for (let i = 0; i < 26; i++) {
+    const fx = 420 + ((i * 173 + Math.sin(G.time * 0.6 + i * 2.3) * 46 + 900) % 830);
+    const fy = 380 + ((i * 97) % 190) + Math.sin(G.time * 1.7 + i * 1.9) * 12;
+    const glow = 0.35 + 0.65 * Math.abs(Math.sin(G.time * 1.3 + i * 2.7));
+    ctx.fillStyle = `rgba(255,232,140,${0.75 * glow})`;
+    ctx.beginPath(); ctx.arc(fx, fy, 2.6, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = `rgba(255,232,140,${0.16 * glow})`;
+    ctx.beginPath(); ctx.arc(fx, fy, 8, 0, Math.PI * 2); ctx.fill();
+  }
   drawSpotProps(spot);
   // Ripples + particles
   for (const r of G.ripples) {
@@ -531,7 +560,7 @@ function drawLineAndBobber(tip) {
     const taut = G.tension / 100;
     drawLine(tip, p.x + 30, p.y - 6, lerp(52, 2, taut), G.tension > 78);
     // The fish on the end of the line — leaping, splashing, unmistakable
-    const size = 120 + Math.min(150, G.fish.maxKg * 11);
+    const size = 150 + Math.min(195, G.fish.maxKg * 14);
     const angle = p.leap > 0 ? -0.55 + clamp(G.leapT, 0, 1) * 1.15 : Math.sin(G.time * 4) * 0.14;
     drawFish(ctx, G.fish, p.x, p.y, size, angle, { flip: true, glowPulse: Math.sin(G.time * 5) * 0.5 + 0.5, tailBeat: G.time * 13 });
     // Spray thrown off the leap, so the fish visibly fights the water
@@ -547,8 +576,8 @@ function drawLineAndBobber(tip) {
     const tag = `${G.fish.name.toUpperCase()} · ${RARITY_NAMES[G.fish.rarity].toUpperCase()}`;
     const tagW = 30 + tag.length * 10.4;
     const tagX = clamp(p.x - tagW / 2, 356, 992 - tagW);
-    pill(tagX, p.y - size * 0.52 - 52, tagW, 38, 'rgba(20,16,8,0.9)');
-    text(tag, tagX + tagW / 2, p.y - size * 0.52 - 31, 17, RARITY_COLORS[G.fish.rarity], 'center', '900');
+    pill(tagX, p.surfaceY + 34, tagW, 38, 'rgba(20,16,8,0.9)');
+    text(tag, tagX + tagW / 2, p.surfaceY + 55, 17, RARITY_COLORS[G.fish.rarity], 'center', '900');
     if (p.leap <= 0 && Math.random() < 0.35) splash(p.x + (Math.random() - 0.5) * 70, p.surfaceY + 16, 2);
     ctx.strokeStyle = 'rgba(220,245,255,0.65)'; ctx.lineWidth = 3;
     ctx.beginPath(); ctx.ellipse(p.x, p.surfaceY + 20, size * 0.42, size * 0.11, 0, 0, Math.PI * 2); ctx.stroke();
@@ -606,6 +635,14 @@ function drawHud() {
   text('dawn 06:00', 344, 90, 13, 'rgba(244,236,216,0.75)', 'right');
 
   drawLedgerPanel();
+  if (G.contracts.length && ['idle', 'waiting', 'bite', 'fight'].includes(G.mode)) {
+    const doneN = G.contracts.filter((c) => c.done).length;
+    const next = G.contracts.find((c) => !c.done);
+    pill(1006, 300, 260, 62, 'rgba(30,24,12,0.9)');
+    text(`📜 CONTRACTS ${doneN}/3`, 1022, 324, 16, '#ffd34d', undefined, '900');
+    text(next ? next.label : 'All cleared — the market pays!', 1022, 346, 13,
+      next ? '#f4ecd8' : '#9fe8a8', undefined, '700');
+  }
   if (G.mode === 'fight') drawTensionMeter();
   if (G.mode === 'charging') drawPowerMeter();
   drawBottomBar();
@@ -633,6 +670,19 @@ function drawLedgerPanel() {
   });
   const ty = y + h - 20;
   text(`DAY'S WORTH  ${ledgerValue()} coins`, x + w / 2, ty, 17, '#9fe8a8', 'center', '900');
+}
+
+// The market's contract board: three jobs pinned up every night.
+function drawContractBoard(x, y, w) {
+  panel(x, y, w, 30 + G.contracts.length * 42, 'rgba(30,24,12,0.92)');
+  text('📜 TONIGHT\'S CONTRACTS', x + 16, y + 25, 16.5, '#ffd34d', undefined, '900');
+  text(`${G.contracts.filter((c) => c.done).length}/3`, x + w - 16, y + 25, 16, '#9fe8a8', 'right', '900');
+  G.contracts.forEach((c, i) => {
+    const ry = y + 48 + i * 42;
+    text(c.done ? '✓' : '▸', x + 16, ry, 17, c.done ? '#9fe8a8' : '#ffd34d', undefined, '900');
+    text(c.label, x + 38, ry, 15.5, c.done ? 'rgba(159,232,168,0.9)' : '#f4ecd8', undefined, '800');
+    text(`${c.hint} · ${contractProgressText(c)}`, x + 38, ry + 19, 12.5, 'rgba(191,232,255,0.85)');
+  });
 }
 
 function drawTensionMeter() {
@@ -723,7 +773,7 @@ function drawTitle() {
   text('LANTERN', 640, 128, 92, '#ffd34d', 'center', '900');
   text('L E D G E R', 640, 208, 92, '#f4ecd8', 'center', '900');
   text('Fish the night tide. Sell at dawn. Every catch, priced in the book.', 640, 272, 25, '#bfe8ff', 'center', '700');
-  const chips = ['24 species', '6 spots', '4 rods', '12 lures', 'tension reel', 'logbook + dawn market'];
+  const chips = ['24 species', '6 spots', '4 rods', '12 lures', '3 nightly contracts', 'tension reel', 'logbook + dawn market'];
   let cx = 640 - chips.reduce((s, c) => s + c.length * 10.5 + 34, 0) / 2;
   for (const chip of chips) {
     const w = chip.length * 10.5 + 26;
@@ -738,7 +788,7 @@ function drawTitle() {
     'HOLD Space / mouse to charge the cast, RELEASE to throw it far.',
     'When the bobber plunges and “!” flashes — press to set the hook.',
     'HOLD to reel in the calm, RELEASE through the surge, or the line snaps.',
-    'Log every catch, sell at the dawn market, buy rods & lures. Beat the target!',
+    'Log every catch, clear the 3 nightly contracts, sell at dawn, buy gear!',
   ];
   lines.forEach((l, i) => text(l, 640, 522 + i * 27, 17.5, '#e8e0cc', 'center', '600'));
   text('Keys: 1–6 spots · Q/E lure · L logbook · B shop · M mute', 640, 668, 16, 'rgba(244,236,216,0.8)', 'center');
@@ -763,6 +813,8 @@ function drawCaughtCard() {
   text(`${c.kg.toFixed(2)} kg    ${c.cm} cm    🪙 ${c.coins} coins`, 640, 466, 27, '#ffe9a8', 'center', '900');
   text(`“${c.species.note}”`, 640, 502, 17, 'rgba(244,236,216,0.85)', 'center', '600');
   text(`Catch #${G.catchesTonight} tonight · ledger now ${ledgerValue()}c · collection ${G.collection.size}/24`, 640, 532, 16, '#9fe8a8', 'center');
+  const doneN = G.contracts.filter((c) => c.done).length;
+  if (G.contracts.length) text(`📜 contracts ${doneN}/3 cleared · +${G.contractBonusTonight}c paid tonight`, 640, 556, 15.5, '#ffd9a8', 'center', '800');
   button(520, 572, 240, 54, 'CAST AGAIN ▸', () => { G.mode = 'idle'; G.tutorial = false; }, { size: 21, hot: true, fill: 'rgba(120,80,16,0.97)', color: '#fff3c8' });
 }
 
@@ -774,7 +826,7 @@ function drawLogbook(x = 90, y = 66, w = 1100, h = 568) {
   // Left: tonight's entries
   const lx = x + 30, ly = y + 104;
   text('TONIGHT\'S ENTRIES', lx, ly, 17, '#ffd34d', undefined, '900');
-  const entries = [...G.basket].slice(-11);
+  const entries = [...G.basket].slice(-8);
   if (!entries.length) text('Nothing yet. The first cast writes the first line.', lx, ly + 34, 16.5, 'rgba(244,236,216,0.75)');
   entries.forEach((c, i) => {
     const ry = ly + 32 + i * 30;
@@ -784,6 +836,7 @@ function drawLogbook(x = 90, y = 66, w = 1100, h = 568) {
     text(`${c.coins}c`, lx + 372, ry, 16.5, '#ffe9a8', 'right', '900');
     text(c.spot, lx + 390, ry, 14.5, 'rgba(191,232,255,0.8)');
   });
+  if (G.contracts.length) drawContractBoard(lx, ly + 32 + 8 * 30 + 6, 520);
   const fy = y + h - 66;
   ctx.strokeStyle = 'rgba(255,211,77,0.45)'; ctx.lineWidth = 1.5;
   ctx.beginPath(); ctx.moveTo(lx, fy - 22); ctx.lineTo(x + w - 30, fy - 22); ctx.stroke();
@@ -846,8 +899,8 @@ function drawLogShop() {
   panel(24, 84, 600, 552, 'rgba(26,21,13,0.97)');
   text('📒 LOGBOOK — TONIGHT', 52, 122, 27, '#ffd34d', undefined, '900');
   text(`Night ${G.night} · ${G.catchesTonight} catches counted · ${G.kgTonight.toFixed(1)} kg`, 52, 156, 18, '#e8e0cc');
-  [...G.basket].slice(-8).forEach((c, i) => {
-    const ry = 196 + i * 36;
+  [...G.basket].slice(-6).forEach((c, i) => {
+    const ry = 192 + i * 34;
     text(c.clock, 52, ry, 16, 'rgba(244,236,216,0.65)');
     text(c.name, 118, ry, 18, RARITY_COLORS[c.rarity], undefined, '800');
     text(`${c.kg.toFixed(2)} kg`, 430, ry, 17, '#e8e0cc', 'right');
@@ -855,10 +908,10 @@ function drawLogShop() {
     text(c.spot, 612, ry, 11.5, 'rgba(191,232,255,0.85)', 'right');
   });
   ctx.strokeStyle = 'rgba(255,211,77,0.45)'; ctx.lineWidth = 1.5;
-  ctx.beginPath(); ctx.moveTo(52, 492); ctx.lineTo(596, 492); ctx.stroke();
-  text(`DAY'S WORTH  ${ledgerValue()} coins`, 52, 522, 24, '#9fe8a8', undefined, '900');
-  text(`target ${nightlyTargetCoins(G.night)}c ✓ beaten · collection ${G.collection.size}/24 species`, 52, 556, 17, '#bfe8ff');
-  text('Every catch priced, every night balanced.', 52, 590, 16, 'rgba(244,236,216,0.75)');
+  ctx.beginPath(); ctx.moveTo(52, 404); ctx.lineTo(596, 404); ctx.stroke();
+  text(`DAY'S WORTH  ${ledgerValue()} coins`, 52, 432, 24, '#9fe8a8', undefined, '900');
+  text(`target ${nightlyTargetCoins(G.night)}c ✓ beaten · collection ${G.collection.size}/24 species`, 52, 458, 16, '#bfe8ff');
+  if (G.contracts.length) drawContractBoard(52, 472, 544);
   // --- Dawn market (right)
   panel(644, 84, 612, 552, 'rgba(12,22,30,0.97)');
   text('🏪 DAWN MARKET', 672, 122, 27, '#ffd34d', undefined, '900');
@@ -896,6 +949,8 @@ function drawDawn() {
     ['New species', G.newTonight.length ? G.newTonight.join(', ') : 'none tonight'],
     ['Best catch', G.bestTonight ? `${G.bestTonight.name} — ${G.bestTonight.kg.toFixed(2)} kg, ${G.bestTonight.coins}c` : '—'],
     ['Collection', `${G.collection.size} / 24 species`],
+    ['Contracts cleared', `${G.contracts.filter((c) => c.done).length} / 3 · +${G.contractBonusTonight}c bonus`],
+    ['Heaviest ever', G.bestEver ? `${G.bestEver.name} — ${G.bestEver.kg.toFixed(2)} kg` : '—'],
     ['Wallet', `🪙 ${G.coins} coins`],
   ];
   rows.forEach(([k, v], i) => {
@@ -983,6 +1038,16 @@ function stageSampleLedger() {
   for (const name of ['Reed Dace', 'Mud Gudgeon', 'Silver Bleak', 'Copper Roach', 'Glass Eel', 'Barge Catfish', 'Striped Pikelet', 'Lanternfish Elder', 'Sapphire Grayling', 'Paper Moonfish']) {
     G.collection.set(name, 1.2);
   }
+  G.contracts = [
+    { kind: 'species', species: 'Ghost Carp', goal: 1, progress: 1, done: true, bonus: 390,
+      label: 'Land a Ghost Carp', hint: 'Lily Shallows · deep · grub lure' },
+    { kind: 'weight', kg: 3.0, goal: 1, progress: 1, done: true, bonus: 300,
+      label: 'Land one fish of 3.0 kg or more', hint: 'Deep reach, heavy water, read the surge' },
+    { kind: 'rarity', goal: 1, progress: 0, done: false, bonus: 380,
+      label: 'Land a RARE or better fish', hint: 'Glow lures in deep night bend the odds' },
+  ];
+  G.contractBonusTonight = 690;
+  G.bestEver = { name: 'Ghost Carp', kg: 5.9 };
 }
 function stageShot(name) {
   stageSampleLedger();
@@ -1033,6 +1098,7 @@ function runSelfTest() {
     else { lost++; log.push(`attempt${attempt}:lost(${G.mode}) ${G.message}`); }
   }
   log.push(`catches=${G.catchesTonight} basket=${basketValue()}c collection=${G.collection.size}/24`);
+  log.push(`contracts=${G.contracts.map((c) => `${c.kind}:${c.progress}/${c.goal}${c.done ? 'PAID' : ''}`).join(',')} bonus=${G.contractBonusTonight}c`);
   openOverlay('log'); log.push(`log:${G.mode}`); closeOverlay();
   openOverlay('shop'); sellBasket(); log.push(`shop-sell:coins=${G.coins}`);
   G.coins += 2000; buyRod(1); buyLure(1);
