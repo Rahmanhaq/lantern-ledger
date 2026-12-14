@@ -20,6 +20,10 @@ sold at the dawn market, and spent on gear that changes the next cast.
 - **4 rods** (cast reach, tension grace, reel speed) and **12 lures** in four
   families (glow, grub, spoon, fly) bought at the dawn market from the night's
   earnings; a nightly coin target stamps the ledger PAID or SHORT.
+- **3 nightly contracts** pinned up by the market (land a named species, a
+  heavy fish, a rare-or-better…) pay their bonus the moment they clear, and
+  every third night is a **festival night**: paper lanterns on the water,
+  rare fish feeding bold, and the market pays **double** for every catch.
 - Synthesized WebAudio (plop, bite alarm, reel clicks, coins), no assets, no
   network: static files that play offline in a desktop browser.
 
@@ -41,6 +45,8 @@ spot, Q/E cycle lures, L opens the logbook, B the dawn market, M mutes.
 - `game/src/spots-and-weather.js` — 6 spots, night phases and clock, weather.
 - `game/src/gear-and-shop.js` — 4 rods, 12 lures, nightly targets.
 - `game/src/draw-fish.js` — parametric fish painter (shape, colours, pattern per species).
+- `game/src/nightly-contracts.js` — 3 market contracts a night, bonus paid on completion.
+- `game/src/festival-night.js` — every third night: lanterns on the water, prices ×2, rare fish bold.
 - `game/src/night-audio.js` — synthesized sound, no audio files.
 - `game/src/main.js` — cast / bite / tension-fight state machine, night-water scene, HUD, logbook, dawn market, staged screenshot states (`?shot=hero|title|logshop|catch`) and a headless self-test (`?test=1`).
 - `main.ts` — the hand-in program: copies `game/` and `screenshots/` to `/output` and writes `dossier.json` with the vendored make.fun library.
